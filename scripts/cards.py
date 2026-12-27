@@ -80,11 +80,16 @@ def calendar(token):
 
 
 def top_up(d, cal):
-    """Keep the fuller count of each day, and drop days older than a year."""
+    """Add the days since the last full count, and drop days older than a year.
+
+    Earlier days stay as counted: the calendar also includes work that is not a commit.
+    """
+    cal = {k: n for k, n in cal.items() if k >= d["as_of"]} or {d["days_to"]: 0}
     d["days_to"] = max(d["days_to"], *cal)
     first = (dt.date.fromisoformat(d["days_to"]) - dt.timedelta(days=364)).isoformat()
     both = {k: max(d["days"].get(k, 0), cal.get(k, 0)) for k in {*d["days"], *cal}}
     d["days"] = {k: n for k, n in sorted(both.items()) if n and k >= first}
+    d["active_days_year"] = len(d["days"])
 
 
 def summarise(days, langs, repos, today=None):
