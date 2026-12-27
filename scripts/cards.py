@@ -4,9 +4,10 @@
     python3 scripts/cards.py             redraw from data/profile.json
     python3 scripts/cards.py --refresh   recount from the GitHub API first
 
---refresh needs METRICS_TOKEN: a token that can read private and organisation
-repositories. The default Actions token only sees public ones and would
-undercount, so without METRICS_TOKEN the last full count is kept.
+--refresh reads METRICS_TOKEN and METRICS_TOKEN_ORG. Both should be
+fine-grained tokens that can only read: one for my account, one for my
+organisation. The default Actions token only sees public repositories and would
+undercount, so the last full count stays if a token is missing or expired.
 The snake is also topped up every day from the public contribution calendar,
 which needs only GITHUB_TOKEN. No third-party card server is involved, and no private repo name is written.
 """
@@ -47,23 +48,29 @@ def pages(path, token):
         n += 1
 
 
-def refresh(token):
-    repos = [r for r in pages("/user/repos?affiliation=owner,organization_member", token) if not r["fork"]]
+def refresh(tokens):
+    repos = {}
+    for token in tokens:
+        for r in pages("/user/repos?affiliation=owner,organization_member", token):
+            if not r["fork"]:
+                repos.setdefault(r["full_name"], []).append(token)
     days, langs, seen = collections.Counter(), collections.Counter(), set()
-    for r in repos:
-        name = r["full_name"]
-        try:
-            for c in pages(f"/repos/{name}/commits?author={USER}", token):
-                if c["sha"] not in seen:
-                    seen.add(c["sha"])
-                    days[c["commit"]["author"]["date"][:10]] += 1
-        except urllib.error.HTTPError as e:
-            if e.code != 409:  # 409: the repository is empty
-                raise
-            continue
-        langs.update(api(f"/repos/{name}/languages", token))
+    for name, keys in repos.items():
+        for token in keys:
+            try:
+                for c in pages(f"/repos/{name}/commits?author={USER}", token):
+                    if c["sha"] not in seen:
+                        seen.add(c["sha"])
+                        days[c["commit"]["author"]["date"][:10]] += 1
+                langs.update(api(f"/repos/{name}/languages", token))
+                break
+            except urllib.error.HTTPError as e:
+                if e.code == 409:  # the repository is empty
+                    break
+                if e.code not in (403, 404):  # listed, but this token may not read it
+                    raise
     if not days or not langs:
-        sys.exit("The API returned no commits or languages; keeping the last count.")
+        raise ValueError("the API returned no commits or languages")
     return summarise(days, langs, len(repos))
 
 
@@ -366,17 +373,25 @@ def project(i, name, desc, tech, bg, ink):
 
 
 def main():
-    token = os.environ.get("METRICS_TOKEN")
     if "--refresh" in sys.argv:
-        public = os.environ.get("GITHUB_TOKEN")
-        if token:
-            DATA.write_text(json.dumps(refresh(token), indent=1) + "\n")
+        d = json.loads(DATA.read_text())
+        tokens = [v for k in ("METRICS_TOKEN", "METRICS_TOKEN_ORG") if (v := os.environ.get(k))]
+        if tokens:
+            try:
+                new = refresh(tokens)
+                if new["commits_total"] < d["commits_total"]:
+                    print("::warning::The tokens see fewer commits than the last count, so it is kept. "
+                          "Check that both cover all repositories.")
+                else:
+                    d = new
+                    print(f"::notice::Recounted {new['commits_total']} commits in {new['repos']} repositories.")
+            except (urllib.error.HTTPError, ValueError) as e:
+                print(f"::warning::The recount failed ({e}), so the last count is kept. A token may have expired.")
         else:
-            print("::notice::METRICS_TOKEN is not set, so the last full count is kept.")
-        if token or public:
-            d = json.loads(DATA.read_text())
-            top_up(d, calendar(token or public))
-            DATA.write_text(json.dumps(d, indent=1) + "\n")
+            print("::notice::No metrics token is set, so the last full count is kept.")
+        if public := os.environ.get("GITHUB_TOKEN"):
+            top_up(d, calendar(public))
+        DATA.write_text(json.dumps(d, indent=1) + "\n")
     d = json.loads(DATA.read_text())
     OUT.mkdir(exist_ok=True)
     cards = {"hero": hero(), "pipeline": pipeline(), "stats": stats(d), "languages": languages(d), "activity": activity(d), "snake": snake(d)}
