@@ -1,41 +1,61 @@
-name: Generate Snake Animation
+name: Refresh profile
+
+# Optional secret METRICS_TOKEN: a classic personal access token with the
+# scopes repo, read:org and read:user. It lets both jobs see private and
+# organisation work. Without it, the snake shows what your public profile shows
+# and the cards keep their last full count.
 
 on:
-  # run automatically every 24 hours
   schedule:
-    - cron: "0 0 * * *"
-
-  # allows to manually run the job at any time
+    - cron: "17 0 * * *"
   workflow_dispatch:
-
-  # run on every push on the master branch
   push:
     branches:
       - main
 
+concurrency:
+  group: refresh-profile
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
 jobs:
-  generate:
-    permissions:
-      contents: write
+  snake:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-
     steps:
-      # generates a snake game from a github user (<github_user_name>) contributions graph, output a svg animation at <svg_out_path>
-      - name: generate github-contribution-grid-snake.svg
+      - name: Draw the snake from the contribution graph
         uses: Platane/snk/svg-only@v3
         with:
           github_user_name: harudayoo
+          github_token: ${{ secrets.METRICS_TOKEN || github.token }}
           outputs: |
             dist/github-contribution-grid-snake.svg?color_snake=#0066ff&color_dots=#ebedf0,#bfd6f6,#8dbdff,#4d9fff,#0066ff
-            dist/github-contribution-grid-snake-dark.svg?palette=github-dark&color_snake=#4d9fff&color_dots=#161b22,#0b1a33,#1a2d4a,#0066ff,#4d9fff
+            dist/github-contribution-grid-snake-dark.svg?color_snake=#f5f5f5&color_dots=#161b22,#0d2f63,#0a4bb3,#0066ff,#4d9fff
 
-      # push the content of <build_dir> to a branch
-      # the content will be available at https://raw.githubusercontent.com/<github_user>/<repository>/<target_branch>/<file> , or as github page
-      - name: push github-contribution-grid-snake.svg to the output branch
+      - name: Publish to the output branch
         uses: crazy-max/ghaction-github-pages@v3.1.0
         with:
           target_branch: output
           build_dir: dist
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  cards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recount and redraw
+        run: python3 scripts/cards.py --refresh
+        env:
+          METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+      - name: Commit only if something changed
+        run: |
+          git add data assets
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh profile cards"
+          git push
