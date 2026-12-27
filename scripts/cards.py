@@ -69,45 +69,55 @@ def refresh(token):
 
 def calendar(token):
     """What the public profile shows per day; includes private work only if the profile does."""
-    q = ("query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{"
+    q = ("query($u:String!){user(login:$u){contributionsCollection{restrictedContributionsCount contributionCalendar{"
          "weeks{contributionDays{date contributionCount}}}}}}")
     req = urllib.request.Request(os.environ.get("GITHUB_GRAPHQL_URL", API + "/graphql"),
                                  json.dumps({"query": q, "variables": {"u": USER}}).encode(),
                                  {"Authorization": f"Bearer {token}", "User-Agent": "profile-cards"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        weeks = json.load(r)["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
-    return {x["date"]: x["contributionCount"] for w in weeks for x in w["contributionDays"]}
+        got = json.load(r)["data"]["user"]["contributionsCollection"]
+    cal = {x["date"]: x["contributionCount"] for w in got["contributionCalendar"]["weeks"] for x in w["contributionDays"]}
+    print(f"::notice::The profile shows {sum(map(bool, cal.values()))} active days, and shares "
+          f"{got['restrictedContributionsCount']} private contributions.")
+    return cal
+
+
+def streak(days):
+    best = run = 0
+    prev = None
+    for d in sorted(map(dt.date.fromisoformat, days)):
+        run = run + 1 if prev and (d - prev).days == 1 else 1
+        best, prev = max(best, run), d
+    return best
 
 
 def top_up(d, cal):
-    """Add the days since the last full count, and drop days older than a year.
+    """Take the active days from the contribution calendar, which matches the graph on the profile.
 
-    Earlier days stay as counted: the calendar also includes work that is not a commit.
+    If the profile stops sharing private work, the calendar shrinks. Then the known
+    days stay and only new ones are added.
     """
-    cal = {k: n for k, n in cal.items() if k >= d["as_of"]} or {d["days_to"]: 0}
-    d["days_to"] = max(d["days_to"], *cal)
-    first = (dt.date.fromisoformat(d["days_to"]) - dt.timedelta(days=364)).isoformat()
-    both = {k: max(d["days"].get(k, 0), cal.get(k, 0)) for k in {*d["days"], *cal}}
-    d["days"] = {k: n for k, n in sorted(both.items()) if n and k >= first}
-    d["active_days_year"] = len(d["days"])
+    to = max(d["days_to"], *cal)
+    first = (dt.date.fromisoformat(to) - dt.timedelta(days=364)).isoformat()
+    known = {k: n for k, n in d["days"].items() if k >= first}
+    active = {k: n for k, n in cal.items() if n and k >= first}
+    if len(active) < .9 * len(known):
+        active = known | {k: max(n, known.get(k, 0)) for k, n in active.items() if k >= d["days_to"]}
+    d.update(days_to=to, days=dict(sorted(active.items())), active_days_year=len(active),
+             longest_streak=max(d["longest_streak"], streak(active)))
 
 
 def summarise(days, langs, repos, today=None):
     today = today or dt.datetime.now(dt.timezone.utc).date()
     since = today - dt.timedelta(days=364)
     year = {d: n for d, n in days.items() if d >= since.isoformat()}
-    best = run = 0
-    prev = None
-    for d in sorted(map(dt.date.fromisoformat, days)):
-        run = run + 1 if prev and (d - prev).days == 1 else 1
-        best, prev = max(best, run), d
     weeks = [0] * 52
     for d, n in year.items():
         weeks[min((dt.date.fromisoformat(d) - since).days // 7, 51)] += n
     total = sum(langs.values()) or 1
     return {"as_of": today.isoformat(), "since": since.isoformat(), "repos": repos,
             "commits_total": sum(days.values()), "commits_year": sum(year.values()),
-            "active_days_year": len(year), "longest_streak": best, "weeks": weeks,
+            "active_days_year": len(year), "longest_streak": streak(days), "weeks": weeks,
             "days_to": today.isoformat(), "days": dict(sorted(year.items())),
             "languages": [[k, round(v * 100 / total, 1)] for k, v in langs.most_common(7)]}
 
@@ -304,7 +314,7 @@ def snake(d):
     css = [f".d{{animation:{secs}s linear infinite}}.s{{animation:s {secs}s linear infinite backwards}}@keyframes s{{"
            + "".join("%s{transform:translate(%spx,%spx)}" % (pct(i), *pos(path[i])) for i in turns)
            + "100%%{transform:translate(%spx,%spx)}}" % pos(path[last])]
-    b = [t(24, 46, "Commit snake", 24, FOAM, 850, "a"),
+    b = [t(24, 46, "Contribution snake", 24, FOAM, 850, "a"),
          t(24, 70, f"It eats all {len(eaten)} of my active days this year, private work included", 14, MIST)]
     shown = None
     for (cx, cy), n in cells.items():
