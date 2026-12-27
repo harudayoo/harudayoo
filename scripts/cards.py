@@ -69,14 +69,17 @@ def refresh(token):
 
 def calendar(token):
     """What the public profile shows per day; includes private work only if the profile does."""
-    q = ("query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{"
+    q = ("query($u:String!){user(login:$u){contributionsCollection{restrictedContributionsCount contributionCalendar{"
          "weeks{contributionDays{date contributionCount}}}}}}")
     req = urllib.request.Request(os.environ.get("GITHUB_GRAPHQL_URL", API + "/graphql"),
                                  json.dumps({"query": q, "variables": {"u": USER}}).encode(),
                                  {"Authorization": f"Bearer {token}", "User-Agent": "profile-cards"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        weeks = json.load(r)["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
-    return {x["date"]: x["contributionCount"] for w in weeks for x in w["contributionDays"]}
+        got = json.load(r)["data"]["user"]["contributionsCollection"]
+    cal = {x["date"]: x["contributionCount"] for w in got["contributionCalendar"]["weeks"] for x in w["contributionDays"]}
+    print(f"::notice::The profile shows {sum(map(bool, cal.values()))} active days, and shares "
+          f"{got['restrictedContributionsCount']} private contributions.")
+    return cal
 
 
 def top_up(d, cal):
