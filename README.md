@@ -4,8 +4,12 @@
 
 <a href="mailto:harolddaniel.dev@gmail.com"><img src="https://img.shields.io/badge/Email-06302f?style=flat-square&logo=gmail&logoColor=ff6a45" alt="Email" /></a>
 <a href="https://linkedin.com/in/haxchiidev"><img src="https://img.shields.io/badge/LinkedIn-06302f?style=flat-square" alt="LinkedIn" /></a>
-<a href="https://github.com/harudayoo/Haxchii_dev.Portfolio"><img src="https://img.shields.io/badge/Portfolio-06302f?style=flat-square&logo=googlechrome&logoColor=ff6a45" alt="Portfolio" /></a>
+<a href="https://harudayoo.github.io/Haxchii_dev.Portfolio/"><img src="https://img.shields.io/badge/Portfolio-06302f?style=flat-square&logo=googlechrome&logoColor=ff6a45" alt="Portfolio" /></a>
 <a href="https://github.com/galapagossystemsinc"><img src="https://img.shields.io/badge/Galapagos_Systems_Inc.-06302f?style=flat-square&logo=github&logoColor=ff6a45" alt="Galapagos Systems Inc." /></a>
+
+<br/><br/>
+
+<b>Full view</b> | <a href="CLEAN.md">Clean view, text only</a>
 
 </div>
 
