@@ -92,16 +92,19 @@ def streak(days):
 
 
 def top_up(d, cal):
-    """Merge in the contribution calendar, which also knows work in repositories the count can't see.
+    """Take the active days from the contribution calendar, which matches the graph on the profile.
 
-    The fuller number wins on each day, and days older than a year are dropped.
+    If the profile stops sharing private work, the calendar shrinks. Then the known
+    days stay and only new ones are added.
     """
-    d["days_to"] = max(d["days_to"], *cal)
-    first = (dt.date.fromisoformat(d["days_to"]) - dt.timedelta(days=364)).isoformat()
-    both = {k: max(d["days"].get(k, 0), cal.get(k, 0)) for k in {*d["days"], *cal}}
-    d["days"] = {k: n for k, n in sorted(both.items()) if n and k >= first}
-    d["active_days_year"] = len(d["days"])
-    d["longest_streak"] = max(d["longest_streak"], streak(d["days"]))
+    to = max(d["days_to"], *cal)
+    first = (dt.date.fromisoformat(to) - dt.timedelta(days=364)).isoformat()
+    known = {k: n for k, n in d["days"].items() if k >= first}
+    active = {k: n for k, n in cal.items() if n and k >= first}
+    if len(active) < .9 * len(known):
+        active = known | {k: max(n, known.get(k, 0)) for k, n in active.items() if k >= d["days_to"]}
+    d.update(days_to=to, days=dict(sorted(active.items())), active_days_year=len(active),
+             longest_streak=max(d["longest_streak"], streak(active)))
 
 
 def summarise(days, langs, repos, today=None):
