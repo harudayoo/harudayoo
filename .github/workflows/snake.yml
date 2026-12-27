@@ -4,9 +4,9 @@ name: Refresh profile
 # without any setup. New private ones do too if your GitHub profile shows
 # private contributions.
 #
-# Optional secret METRICS_TOKEN: a classic personal access token with the
-# scopes repo, read:org and read:user. It recounts everything, private and
-# organisation work included, on every card.
+# Optional secrets METRICS_TOKEN and METRICS_TOKEN_ORG: fine-grained tokens for
+# my account and for galapagossystemsinc, with "Contents: read-only" and nothing
+# else. They recount commits and languages in private repositories.
 
 on:
   schedule:
@@ -28,11 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Recount and redraw
         run: python3 scripts/cards.py --refresh
         env:
           METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+          METRICS_TOKEN_ORG: ${{ secrets.METRICS_TOKEN_ORG }}
           GITHUB_TOKEN: ${{ github.token }}
       - name: Commit only if something changed
         run: |
