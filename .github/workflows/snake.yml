@@ -31,8 +31,8 @@ jobs:
           github_user_name: harudayoo
           github_token: ${{ secrets.METRICS_TOKEN || github.token }}
           outputs: |
-            dist/github-contribution-grid-snake.svg?color_snake=#0066ff&color_dots=#ebedf0,#bfd6f6,#8dbdff,#4d9fff,#0066ff
-            dist/github-contribution-grid-snake-dark.svg?color_snake=#f5f5f5&color_dots=#161b22,#0d2f63,#0a4bb3,#0066ff,#4d9fff
+            dist/github-contribution-grid-snake.svg?color_snake=#ff6a45&color_dots=#e3ece8,#a9dbe6,#4cc3dc,#14808f,#06302f
+            dist/github-contribution-grid-snake-dark.svg?color_snake=#ff6a45&color_dots=#12211f,#0d4a47,#14808f,#4cc3dc,#e6f4ee
 
       - name: Publish to the output branch
         uses: crazy-max/ghaction-github-pages@v3.1.0
