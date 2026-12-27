@@ -7,7 +7,8 @@
 --refresh needs METRICS_TOKEN: a token that can read private and organisation
 repositories. The default Actions token only sees public ones and would
 undercount, so without METRICS_TOKEN the last full count is kept.
-No third-party card server is involved, and no private repo name is written.
+The snake is also topped up every day from the public contribution calendar,
+which needs only GITHUB_TOKEN. No third-party card server is involved, and no private repo name is written.
 """
 import base64, collections, datetime as dt, html, json, math, os, pathlib, sys, textwrap
 import urllib.error, urllib.request
@@ -66,6 +67,26 @@ def refresh(token):
     return summarise(days, langs, len(repos))
 
 
+def calendar(token):
+    """What the public profile shows per day; includes private work only if the profile does."""
+    q = ("query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{"
+         "weeks{contributionDays{date contributionCount}}}}}}")
+    req = urllib.request.Request(os.environ.get("GITHUB_GRAPHQL_URL", API + "/graphql"),
+                                 json.dumps({"query": q, "variables": {"u": USER}}).encode(),
+                                 {"Authorization": f"Bearer {token}", "User-Agent": "profile-cards"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        weeks = json.load(r)["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
+    return {x["date"]: x["contributionCount"] for w in weeks for x in w["contributionDays"]}
+
+
+def top_up(d, cal):
+    """Keep the fuller count of each day, and drop days older than a year."""
+    d["days_to"] = max(d["days_to"], *cal)
+    first = (dt.date.fromisoformat(d["days_to"]) - dt.timedelta(days=364)).isoformat()
+    both = {k: max(d["days"].get(k, 0), cal.get(k, 0)) for k in {*d["days"], *cal}}
+    d["days"] = {k: n for k, n in sorted(both.items()) if n and k >= first}
+
+
 def summarise(days, langs, repos, today=None):
     today = today or dt.datetime.now(dt.timezone.utc).date()
     since = today - dt.timedelta(days=364)
@@ -82,6 +103,7 @@ def summarise(days, langs, repos, today=None):
     return {"as_of": today.isoformat(), "since": since.isoformat(), "repos": repos,
             "commits_total": sum(days.values()), "commits_year": sum(year.values()),
             "active_days_year": len(year), "longest_streak": best, "weeks": weeks,
+            "days_to": today.isoformat(), "days": dict(sorted(year.items())),
             "languages": [[k, round(v * 100 / total, 1)] for k, v in langs.most_common(7)]}
 
 
@@ -233,6 +255,74 @@ def activity(d):
                "@keyframes v{from{transform:scaleY(0)}}.v{transform-box:fill-box;transform-origin:bottom;animation:v .8s cubic-bezier(.16,1,.3,1) both}")
 
 
+def snake(d):
+    """The snake heads for the nearest active day and eats whatever it crosses."""
+    w, h, size, pitch, ox, oy, body = 1000, 250, 14, 17.4, 40, 92, 5
+    to = dt.date.fromisoformat(d["days_to"])
+    first = to - dt.timedelta(days=364)
+    sunday = first - dt.timedelta(days=(first.weekday() + 1) % 7)
+    cells = {divmod((first + dt.timedelta(days=i) - sunday).days, 7): d["days"].get((first + dt.timedelta(days=i)).isoformat(), 0)
+             for i in range(365)}
+    ranked = sorted(n for n in cells.values() if n)
+    cuts = [ranked[len(ranked) * q // 4] for q in (1, 2, 3)]
+    inks = ["#17665f", BOOBY, SAND, FOAM]
+
+    path, left, eaten = [(-1, 3)], {c for c, n in cells.items() if n}, {}
+    while left:
+        # breadth first, so each leg is the shortest way round its own body
+        came, queue = {path[-1]: None}, collections.deque([path[-1]])
+        blocked = set(path[-body:-1])
+        while queue and queue[0] not in left:
+            x, y = here = queue.popleft()
+            for m in ((x + 1, y), (x, y + 1), (x, y - 1), (x - 1, y)):
+                if m not in came and m not in blocked and -1 <= m[0] <= 53 and -1 <= m[1] <= 7:
+                    came[m] = here
+                    queue.append(m)
+        leg, at = [], queue[0]
+        while at != path[-1]:
+            leg.append(at)
+            at = came[at]
+        path += reversed(leg)
+        left.discard(path[-1])
+        eaten[path[-1]] = len(path) - 1
+    for _ in range(body + 2):  # leave by the right edge
+        path.append((path[-1][0] + 1, path[-1][1]))
+    while path[-1][0] < 60:
+        path.append((path[-1][0] + 1, path[-1][1]))
+    last, rest = len(path) - 1, 1.06  # the days grow back during the last few percent
+    pct = lambda i: f"{100 * i / (last * rest):.2f}%"
+    pos = lambda p: (round(ox + p[0] * pitch, 1), round(oy + p[1] * pitch, 1))
+
+    turns = [i for i in range(last + 1) if i in (0, last) or
+             (path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]) != (path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1])]
+    secs = round(last * rest * .085, 1)
+    css = [f".d{{animation:{secs}s linear infinite}}.s{{animation:s {secs}s linear infinite backwards}}@keyframes s{{"
+           + "".join("%s{transform:translate(%spx,%spx)}" % (pct(i), *pos(path[i])) for i in turns)
+           + "100%%{transform:translate(%spx,%spx)}}" % pos(path[last])]
+    b = [t(24, 46, "Commit snake", 24, FOAM, 850, "a"),
+         t(24, 70, f"It eats all {len(eaten)} of my active days this year, private work included", 14, MIST)]
+    shown = None
+    for (cx, cy), n in cells.items():
+        x, y = pos((cx, cy))
+        b.append(f'<rect x="{x}" y="{y}" width="{size}" height="{size}" fill="{REEF}" fill-opacity=".55"/>')
+        month = (sunday + dt.timedelta(days=cx * 7 + cy)).strftime("%b")
+        if cy == 0 and month != shown:
+            shown = month
+            ahead = (sunday + dt.timedelta(days=cx * 7 + 14)).strftime("%b")
+            if cx < 52 and (cx or month == ahead):  # skip a sliver of a first month
+                b.append(t(x, oy + 7 * pitch + 14, month, 14, MIST))
+        if n:
+            i = eaten[(cx, cy)]
+            css.append(f"@keyframes e{i}{{0%,{pct(i)}{{opacity:1}}{pct(i + .4)},97%{{opacity:0}}100%{{opacity:1}}}}")
+            b.append(f'<rect class="d" style="animation-name:e{i}" x="{x}" y="{y}" width="{size}" height="{size}" '
+                     f'fill="{inks[sum(n >= c for c in cuts)]}"/>')
+    for k in reversed(range(body)):
+        s = size - k * 1.4
+        b.append(f'<rect class="s" style="animation-delay:{k * .085:.3f}s;transform:translate(-40px,-40px)" x="{(size - s) / 2:.1f}" y="{(size - s) / 2:.1f}" '
+                 f'width="{s:.1f}" height="{s:.1f}" fill="{CRAB}"/>')
+    return svg(w, h, f"A snake eating my {len(eaten)} active days of the last 12 months.", "".join(b), "".join(css))
+
+
 PROJECTS = [
     ("iptcvd-pipeline", "IPTCVD", "Governed multi-agent delivery pipeline for Claude Code. Hooks decide when code may be written.",
      "Shell, agents, hooks, MCP", CRAB, LAGOON),
@@ -263,13 +353,18 @@ def project(i, name, desc, tech, bg, ink):
 def main():
     token = os.environ.get("METRICS_TOKEN")
     if "--refresh" in sys.argv:
+        public = os.environ.get("GITHUB_TOKEN")
         if token:
             DATA.write_text(json.dumps(refresh(token), indent=1) + "\n")
         else:
             print("::notice::METRICS_TOKEN is not set, so the last full count is kept.")
+        if token or public:
+            d = json.loads(DATA.read_text())
+            top_up(d, calendar(token or public))
+            DATA.write_text(json.dumps(d, indent=1) + "\n")
     d = json.loads(DATA.read_text())
     OUT.mkdir(exist_ok=True)
-    cards = {"hero": hero(), "pipeline": pipeline(), "stats": stats(d), "languages": languages(d), "activity": activity(d)}
+    cards = {"hero": hero(), "pipeline": pipeline(), "stats": stats(d), "languages": languages(d), "activity": activity(d), "snake": snake(d)}
     for i, (slug, *rest) in enumerate(PROJECTS):
         cards[f"project-{slug}"] = project(i, *rest)
     for k, v in cards.items():
