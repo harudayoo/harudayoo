@@ -4,7 +4,7 @@
  "repos": 16,
  "commits_total": 1433,
  "commits_year": 1081,
- "active_days_year": 187,
+ "active_days_year": 186,
  "longest_streak": 19,
  "weeks": [
   17,
@@ -60,9 +60,8 @@
   6,
   39
  ],
- "days_to": "2027-01-01",
+ "days_to": "2027-01-02",
  "days": {
-  "2026-01-02": 13,
   "2026-01-04": 3,
   "2026-01-07": 5,
   "2026-01-08": 10,
